@@ -311,3 +311,7 @@ li + li { margin-top: 6px; }
 @media print {
     .app-store-link { background: none; color: #111; border-color: #aaa; }
 }
+
+/* Seven-language navigation. */
+.lang { row-gap: 6px; }
+.lang a { min-height: 44px; }

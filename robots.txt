@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://furnitureplannerapp.github.io/sitemap.xml
