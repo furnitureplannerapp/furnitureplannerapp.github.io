@@ -1,25 +1,52 @@
+#!/usr/bin/env python3
+"""Refresh the pre-publication snapshot of a legal document revision.
+
+Never run against a revision already accepted by users. Explicit confirmation
+and an exact revision are required. No network access or deployment occurs.
+"""
 from pathlib import Path
-from bs4 import BeautifulSoup
 from urllib.parse import urljoin,urlsplit
-import re,zipfile,os
-r=Path(__file__).resolve().parents[1]; origin='https://furnitureplannerapp.github.io'; rev='2027-01-01'
-# Generate revision pages from canonical documents, keeping navigation to live site except legal links.
+import argparse, html, json, re
+ROOT=Path(__file__).resolve().parents[1]
+ORIGIN='https://furnitureplannerapp.github.io'
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--revision',required=True)
+parser.add_argument('--confirm-prepublication',action='store_true',required=True)
+args=parser.parse_args()
+rev=args.revision
+config=json.loads((ROOT/'release.json').read_text())
+if not re.fullmatch(r'\d{4}-\d{2}-\d{2}',rev):
+    parser.error('Invalid revision')
+writes={}
 for lang in ('','pl','de','es','fr','uk','tr'):
- for page in ('terms-of-use','privacy-policy'):
-  src=r/lang/page/'index.html'; s=src.read_text(); base=origin+'/'+('/'.join(filter(None,[lang,page])))+'/'
-  if page=='terms-of-use':
-   s=re.sub(r'\sdata-document-version="[^"]*"','',s); s=re.sub(r'<body\b',f'<body data-document-version="{rev}"',s,count=1); src.write_text(s)
-  soup=BeautifulSoup(s,'html.parser')
-  for tag in soup.find_all(True):
-   for attr in ('href','src','content'):
-    v=tag.get(attr)
-    if not isinstance(v,str) or not v or v.startswith(('#','mailto:','tel:')): continue
-    if attr=='content' and tag.get('property')!='og:url': continue
-    u=urljoin(base,v); p=urlsplit(u)
-    if p.netloc!='furnitureplannerapp.github.io': continue
-    path=p.path
-    if re.fullmatch(r'/(?:pl/|de/|es/|fr/|uk/|tr/)?(?:terms-of-use|privacy-policy)/',path): path=f'/archive/{rev}'+path
-    tag[attr]=path+('?' + p.query if p.query else '')+('#'+p.fragment if p.fragment else '')
-    if tag.name=='link' and ('canonical' in tag.get('rel',[]) or 'alternate' in tag.get('rel',[])) or attr=='content': tag[attr]=origin+tag[attr]
-  soup.head.append(soup.new_tag('meta',attrs={'name':'robots','content':'noindex,follow'}))
-  dest=r/'archive'/rev/lang/page/'index.html'; dest.parent.mkdir(parents=True,exist_ok=True); dest.write_text(str(soup),encoding='utf-8')
+    for kind,page in (('terms','terms-of-use'),('privacy','privacy-policy')):
+        if config[kind+'_revision']!=rev: continue
+        src=ROOT/lang/page/'index.html'; s=src.read_text(encoding='utf-8')
+        base=ORIGIN+'/'+('/'.join(filter(None,[lang,page])))+'/'
+        if not re.search(r'<body\b[^>]*\bdata-document-version="'+rev+'"',s): raise ValueError(f'Wrong revision: {src}')
+        def transform_tag(m):
+            tag=m[0]
+            seo=(tag.startswith('<link') and bool(re.search(r'\brel="(?:canonical|alternate)"',tag))) or (tag.startswith('<meta') and 'property="og:url"' in tag)
+            def attribute(a):
+                name,v=a[1],html.unescape(a[2])
+                if name=='content' and not seo:return a[0]
+                if not v or v.startswith(('#','mailto:','tel:')):return a[0]
+                url=urlsplit(urljoin(base,v))
+                if url.netloc!='furnitureplannerapp.github.io':return a[0]
+                path=url.path
+                legal=re.fullmatch(r'/(?:pl/|de/|es/|fr/|uk/|tr/)?(terms-of-use|privacy-policy)/',path)
+                if legal:
+                    target_kind='terms' if legal[1]=='terms-of-use' else 'privacy'
+                    path=f'/archive/{config[target_kind+"_revision"]}'+path
+                u=(ORIGIN if seo else '')+path+('?' + url.query if url.query else '')+('#'+url.fragment if url.fragment else '')
+                return f'{name}="{html.escape(u,quote=True)}"'
+            return re.sub(r'\b(href|src|content)="([^"]*)"',attribute,tag)
+        s=re.sub(r'<(?:a|link|meta|script|img|source)\b[^>]*>',transform_tag,s)
+        s=s.replace('</head>','  <meta name="robots" content="noindex,follow">\n </head>',1)
+        dest=ROOT/'archive'/rev/lang/page/'index.html'
+        writes[dest]=s
+if not writes:parser.error('No current documents match the revision')
+for dest,s in writes.items():
+    dest.parent.mkdir(parents=True,exist_ok=True)
+    dest.write_text(s,encoding='utf-8')
+print(f'Refreshed {len(writes)} pre-publication snapshots of {rev}.')

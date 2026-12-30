@@ -1,10 +1,14 @@
 {
   "version": "1.7.0",
-  "status": "planned",
+  "status": "released",
   "release_date": null,
-  "content_updated": "2026-12-29",
+  "content_updated": "2026-12-30",
   "previous_version": "1.6.0",
   "previous_documents_date": "2026-12-02",
-  "privacy_effective_date": null,
-  "terms_effective_date": null
+  "privacy_effective_date": "2026-12-31",
+  "terms_effective_date": "2026-12-31",
+  "privacy_revision": "2027-01-01",
+  "terms_revision": "2027-01-01",
+  "privacy_document_updated": "2026-12-30",
+  "terms_document_updated": "2026-12-30"
 }
